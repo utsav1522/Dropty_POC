@@ -3,6 +3,8 @@ import esriConfig from '@arcgis/core/config.js';
 import EsriMap from '@arcgis/core/Map.js';
 import MapView from '@arcgis/core/views/MapView.js';
 import GraphicsLayer from '@arcgis/core/layers/GraphicsLayer.js';
+import MapImageLayer from '@arcgis/core/layers/MapImageLayer.js';
+import esriId from '@arcgis/core/identity/IdentityManager.js';
 import Graphic from '@arcgis/core/Graphic.js';
 import Point from '@arcgis/core/geometry/Point.js';
 import Polyline from '@arcgis/core/geometry/Polyline.js';
@@ -24,12 +26,14 @@ interface Props {
   result: VrpSolveResult | null;
 }
 
-export default function VrpMap({ solveInput, result }: Props) {
+export default function VrpMap({ token, solveInput, result }: Props) {
   const mapDivRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<MapView | null>(null);
+  const mapRef = useRef<EsriMap | null>(null);
   const routeLayerRef = useRef<GraphicsLayer | null>(null);
   const stopLayerRef = useRef<GraphicsLayer | null>(null);
   const labelLayerRef = useRef<GraphicsLayer | null>(null);
+  const trafficLayerRef = useRef<MapImageLayer | null>(null);
 
   // Initialise map once
   useEffect(() => {
@@ -43,6 +47,8 @@ export default function VrpMap({ solveInput, result }: Props) {
       basemap: 'osm',
       layers: [routeLayer, stopLayer, labelLayer],
     });
+
+    mapRef.current = map;
 
     const view = new MapView({
       container: mapDivRef.current,
@@ -61,6 +67,28 @@ export default function VrpMap({ solveInput, result }: Props) {
       view.destroy();
     };
   }, []);
+
+  // Add live traffic layer once token is available
+  useEffect(() => {
+    if (!token || !mapRef.current || trafficLayerRef.current) return;
+
+    // Register token so SDK authenticates requests to ArcGIS services
+    esriId.registerToken({
+      token,
+      server: 'https://www.arcgis.com/sharing/rest',
+      ssl: true,
+    });
+
+    // World Traffic Service — updated every 5 min from TomTom
+    const trafficLayer = new MapImageLayer({
+      url: 'https://traffic.arcgis.com/arcgis/rest/services/World/Traffic/MapServer',
+      opacity: 0.55,
+      title: 'Live Traffic',
+    });
+    // Insert below route/stop graphics so routes stay visible on top
+    mapRef.current.add(trafficLayer, 0);
+    trafficLayerRef.current = trafficLayer;
+  }, [token]);
 
   // Re-render graphics whenever result changes
   useEffect(() => {

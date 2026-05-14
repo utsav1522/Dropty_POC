@@ -192,15 +192,22 @@ export class ArcgisVrpService {
     routes: VrpRoute[],
     token: string,
   ): URLSearchParams {
-    // Use the operation day as default_date (midnight UTC of the earliest order time window).
-    // This ensures the ArcGIS solver interprets relative times correctly.
+    // Use the earliest route EarliestStartTime as default_date.
+    // Passing the actual dispatch time (instead of midnight) allows ArcGIS to apply
+    // historical/predictive traffic patterns for that specific time of day.
+    // If the solve is submitted within 1 hour of dispatch, live traffic speeds are used.
+    const routeDepartureTimes = routes
+      .map((r) => this.toEpochMs(r.EarliestStartTime))
+      .filter((t): t is number => t !== null);
     const orderWindowTimes = orders
       .map((o) => this.toEpochMs(o.TimeWindowStart1))
       .filter((t): t is number => t !== null);
-    const operationDay = new Date(
-      orderWindowTimes.length > 0 ? Math.min(...orderWindowTimes) : Date.now(),
-    );
-    operationDay.setUTCHours(0, 0, 0, 0);
+    const defaultDateMs =
+      routeDepartureTimes.length > 0
+        ? Math.min(...routeDepartureTimes)
+        : orderWindowTimes.length > 0
+          ? Math.min(...orderWindowTimes)
+          : Date.now();
 
     // ── Orders FeatureSet ─────────────────────────────────────────────────
     const ordersFS = {
@@ -284,11 +291,12 @@ export class ArcgisVrpService {
       orders: JSON.stringify(ordersFS),
       depots: JSON.stringify(depotsFS),
       routes: JSON.stringify(routesFS),
+      travel_mode: 'Driving Time',
       time_units: 'Minutes',
       distance_units: 'Kilometers',
       populate_route_lines: 'true',
       populate_directions: 'true',
-      default_date: String(operationDay.getTime()),
+      default_date: String(defaultDateMs),
       time_zone_usage_for_time_fields: 'UTC',
       f: 'json',
       token,
